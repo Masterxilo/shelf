@@ -101,6 +101,120 @@ class ExportCommandTest(ShelfTestCase):
         self.assertEqual(self.shelf_path.read_bytes(), before)
 
 
+class ImportCommandTest(ShelfTestCase):
+    def write_csv(self, text: str) -> str:
+        path = self.home / "books.csv"
+        path.write_text(text, encoding="utf-8", newline="")
+        return str(path)
+
+    def test_import_adds_the_new_books_in_file_order(self):
+        path = self.write_csv('title,author\nPiranesi,Susanna Clarke\n"I, Robot",Isaac Asimov\n')
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, (
+            "Added #1 [to-read] Piranesi by Susanna Clarke\n"
+            "Added #2 [to-read] I, Robot by Isaac Asimov\n"
+        ))
+        self.assertEqual(self.shelf("list").stdout.splitlines(), [
+            "#1 [to-read] Piranesi by Susanna Clarke",
+            "#2 [to-read] I, Robot by Isaac Asimov",
+        ])
+
+    def test_import_reads_the_columns_by_name(self):
+        path = self.write_csv("author,title,note\nFrank Herbert,Dune,gift\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "Added #1 [to-read] Dune by Frank Herbert\n")
+
+    def test_import_of_an_export_adds_the_book_as_to_read(self):
+        path = self.write_csv(
+            "id,title,author,status,added_at,finished_at\n"
+            "7,Dune,Frank Herbert,done,2020-01-01T00:00:00+00:00,2020-02-01T00:00:00+00:00\n"
+        )
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "Added #1 [to-read] Dune by Frank Herbert\n")
+        book = Store(self.shelf_path).load()[0]
+        self.assertEqual((book.title, book.author, book.status), ("Dune", "Frank Herbert", "to-read"))
+
+    def test_a_book_already_on_the_shelf_is_not_imported_again(self):
+        self.shelf("add", "Dune", "Frank Herbert")
+        path = self.write_csv("title,author\nDune,Frank Herbert\nPiranesi,Susanna Clarke\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "Added #2 [to-read] Piranesi by Susanna Clarke\n")
+        self.assertEqual(self.shelf("list").stdout.splitlines(), [
+            "#1 [to-read] Dune by Frank Herbert",
+            "#2 [to-read] Piranesi by Susanna Clarke",
+        ])
+
+    def test_a_row_repeated_inside_the_file_is_imported_once(self):
+        path = self.write_csv("title,author\nDune,Frank Herbert\nDune,Frank Herbert\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "Added #1 [to-read] Dune by Frank Herbert\n")
+        self.assertEqual(len(Store(self.shelf_path).load()), 1)
+
+    def test_only_an_exact_title_and_author_count_as_the_same_book(self):
+        self.shelf("add", "Dune", "Frank Herbert")
+        path = self.write_csv("title,author\ndune,Frank Herbert\nDune,Frank Herbert \n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Added #2 [to-read] dune by Frank Herbert",
+            "Added #3 [to-read] Dune by Frank Herbert ",
+        ])
+
+    def test_importing_nothing_new_leaves_the_shelf_file_untouched(self):
+        self.shelf("add", "Dune", "Frank Herbert")
+        before = self.shelf_path.read_bytes()
+        path = self.write_csv("title,author\nDune,Frank Herbert\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(self.shelf_path.read_bytes(), before)
+
+    def test_a_missing_file_is_an_error_and_changes_nothing(self):
+        result = self.shelf("import", str(self.home / "missing.csv"))
+
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.startswith("shelf: error: "), result.stderr)
+        self.assertIn("missing.csv", result.stderr)
+        self.assertFalse(self.shelf_path.exists())
+
+    def test_a_header_without_title_and_author_is_an_error(self):
+        path = self.write_csv("name,writer\nDune,Frank Herbert\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.startswith("shelf: error: "), result.stderr)
+        self.assertFalse(self.shelf_path.exists())
+
+    def test_a_row_without_an_author_is_an_error_and_imports_nothing(self):
+        path = self.write_csv("title,author\nDune,Frank Herbert\nPiranesi\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("line 3", result.stderr)
+        self.assertFalse(self.shelf_path.exists())
+
+
 class StartAndFinishCommandTest(ShelfTestCase):
     def test_start_then_finish_a_book(self):
         self.shelf("add", "Dune", "Frank Herbert")
