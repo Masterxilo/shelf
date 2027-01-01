@@ -24,7 +24,8 @@ shelf --help
 
 Once the tool directory shown by `uv tool dir --bin` is on your `PATH`, you can run `shelf` from any folder on your Windows account. The editable install picks up changes to your Python code without reinstalling.
 
-Shelf uses `books.json` when run from the root of your copy and `$HOME\.shelf.json` elsewhere. It follows a symlink when reading but replaces the link itself on save, so set `SHELF_PATH` in each shell to the absolute path of the same real file, not the link.
+- Shelf uses `books.json` when run from the checkout root and `$HOME\.shelf.json` elsewhere. To write from both locations, set `SHELF_PATH` in each environment to the same real file’s absolute path.
+- Links alone can’t keep writes in sync. Shelf replaces the file on save: writing through a symbolic link replaces the link itself, while a hard link at the other path keeps the old file. Proposed fix (not implemented, symbolic links only): resolve the destination, write a temporary file beside the target, then replace the target with it.
 
 ## En español
 
