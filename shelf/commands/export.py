@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import argparse
 import csv
-import io
 import sys
+from dataclasses import astuple, fields
 
+from shelf.models import Book
 from shelf.store import Store
-
-COLUMNS = ("id", "title", "author", "status", "added_at", "finished_at")
 
 
 def register(subparsers) -> None:
@@ -19,10 +18,10 @@ def register(subparsers) -> None:
 
 def run(args: argparse.Namespace, store: Store) -> int:
     books = store.load()
-    if isinstance(sys.stdout, io.TextIOWrapper):
+    if hasattr(sys.stdout, "reconfigure"):
         # Let csv handle line endings, including when redirected on Windows.
         sys.stdout.reconfigure(encoding="utf-8", newline="")
-    writer = csv.DictWriter(sys.stdout, fieldnames=COLUMNS)
-    writer.writeheader()
-    writer.writerows(book.to_dict() for book in books)
+    writer = csv.writer(sys.stdout)
+    writer.writerow(field.name for field in fields(Book))
+    writer.writerows(map(astuple, books))
     return 0
