@@ -24,7 +24,7 @@ shelf --help
 
 Once the tool directory shown by `uv tool dir --bin` is on your `PATH`, you can run `shelf` from any folder on your Windows account. The editable install picks up changes to your Python code without reinstalling.
 
-Shelf uses `books.json` when you run it from the root of your copy and `$HOME\.shelf.json` elsewhere. Set `SHELF_PATH` to an absolute file path to use the same library from any folder.
+Shelf uses `books.json` when run from the root of your copy and `$HOME\.shelf.json` elsewhere. It follows a symlink when reading but replaces the link itself on save, so set `SHELF_PATH` in each shell to the absolute path of the same real file, not the link.
 
 ## En español
 
