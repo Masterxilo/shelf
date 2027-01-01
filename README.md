@@ -13,6 +13,16 @@ python3 -m unittest
 
 Shelf lists its commands and the tests end in `OK`. Return to your Lab 00 guide to give your agent its first task. The tests use temporary data. From the root of your copy, your books stay in `books.json` between labs. Git ignores this file. To try something on a separate library, set `SHELF_PATH` explicitly.
 
+## Export your shelf as CSV
+
+Run `python -m shelf export` to print the reading list, or redirect it to a separate file:
+
+```sh
+python -m shelf export > books.csv
+```
+
+The command writes UTF-8 CSV to standard output without changing the shelf. The columns are `id,title,author,status,added_at,finished_at`, with `finished_at` blank for unfinished books. An empty shelf produces just the header.
+
 ## Run Shelf from any folder on Windows (optional)
 
 With `uv` installed, run these commands from the root of your copy:
