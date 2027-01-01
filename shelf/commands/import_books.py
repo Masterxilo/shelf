@@ -48,23 +48,34 @@ def read_rows(path: str) -> list[dict[str, str]]:
 
 def run(args: argparse.Namespace, store: Store) -> int:
     books = store.load()
-    known = {(book.title, book.author) for book in books}
+    # Title and author of a book already on the shelf, mapped to that book.
+    # The shelf can hold several copies of a book, so the first one is kept:
+    # it is the one reported for a duplicate row.
+    known: dict[tuple[str, str], Book] = {}
+    for book in books:
+        known.setdefault((book.title, book.author), book)
     next_id = max((book.id for book in books), default=0) + 1
 
-    imported = []
+    lines = []
+    imported = False
     for row in read_rows(args.file):
         key = (row["title"], row["author"])
-        if key in known:
+        existing = known.get(key)
+        if existing is not None:
+            lines.append(f"Skipped, already on the shelf: {existing}")
             continue
         book = Book(id=next_id, title=row["title"], author=row["author"])
         books.append(book)
-        known.add(key)
-        imported.append(book)
+        known[key] = book
+        lines.append(f"Added {book}")
+        imported = True
         next_id += 1
 
     if imported:
         # One save for the whole file, not one per book.
         store.save(books)
-    for book in imported:
-        print(f"Added {book}")
+    # Printed after the save, in file order, so nothing is announced unless
+    # the whole file was stored.
+    for line in lines:
+        print(line)
     return 0

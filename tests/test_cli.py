@@ -150,7 +150,10 @@ class ImportCommandTest(ShelfTestCase):
         result = self.shelf("import", path)
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "Added #2 [to-read] Piranesi by Susanna Clarke\n")
+        self.assertEqual(result.stdout, (
+            "Skipped, already on the shelf: #1 [to-read] Dune by Frank Herbert\n"
+            "Added #2 [to-read] Piranesi by Susanna Clarke\n"
+        ))
         self.assertEqual(self.shelf("list").stdout.splitlines(), [
             "#1 [to-read] Dune by Frank Herbert",
             "#2 [to-read] Piranesi by Susanna Clarke",
@@ -162,7 +165,10 @@ class ImportCommandTest(ShelfTestCase):
         result = self.shelf("import", path)
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "Added #1 [to-read] Dune by Frank Herbert\n")
+        self.assertEqual(result.stdout, (
+            "Added #1 [to-read] Dune by Frank Herbert\n"
+            "Skipped, already on the shelf: #1 [to-read] Dune by Frank Herbert\n"
+        ))
         self.assertEqual(len(Store(self.shelf_path).load()), 1)
 
     def test_only_an_exact_title_and_author_count_as_the_same_book(self):
@@ -185,7 +191,10 @@ class ImportCommandTest(ShelfTestCase):
         result = self.shelf("import", path)
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "")
+        self.assertEqual(
+            result.stdout,
+            "Skipped, already on the shelf: #1 [to-read] Dune by Frank Herbert\n",
+        )
         self.assertEqual(self.shelf_path.read_bytes(), before)
 
     def test_a_missing_file_is_an_error_and_changes_nothing(self):
@@ -213,6 +222,75 @@ class ImportCommandTest(ShelfTestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("line 3", result.stderr)
         self.assertFalse(self.shelf_path.exists())
+
+    def test_regression_a_duplicate_row_is_reported_instead_of_skipped_silently(self):
+        """A row already on the shelf used to be skipped without any output."""
+        self.shelf("add", "Dune", "Frank Herbert")
+        before = self.shelf_path.read_bytes()
+        path = self.write_csv("title,author\nDune,Frank Herbert\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout,
+            "Skipped, already on the shelf: #1 [to-read] Dune by Frank Herbert\n",
+        )
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(self.shelf_path.read_bytes(), before)
+        self.assertEqual(len(Store(self.shelf_path).load()), 1)
+
+    def test_a_skipped_row_reports_the_first_copy_on_the_shelf(self):
+        self.shelf("add", "Dune", "Frank Herbert")
+        self.shelf("add", "Dune", "Frank Herbert")
+        path = self.write_csv("title,author\nDune,Frank Herbert\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout,
+            "Skipped, already on the shelf: #1 [to-read] Dune by Frank Herbert\n",
+        )
+
+    def test_a_skipped_row_reports_the_status_of_the_existing_book(self):
+        self.shelf("add", "Dune", "Frank Herbert")
+        self.shelf("finish", "1")
+        path = self.write_csv("title,author\nDune,Frank Herbert\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout,
+            "Skipped, already on the shelf: #1 [done] Dune by Frank Herbert\n",
+        )
+
+    def test_added_and_skipped_lines_follow_the_file_order(self):
+        self.shelf("add", "Kindred", "Octavia E. Butler")
+        path = self.write_csv(
+            "title,author\n"
+            "Piranesi,Susanna Clarke\n"
+            "Kindred,Octavia E. Butler\n"
+            "Dune,Frank Herbert\n"
+            "Piranesi,Susanna Clarke\n"
+        )
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout, (
+            "Added #2 [to-read] Piranesi by Susanna Clarke\n"
+            "Skipped, already on the shelf: #1 [to-read] Kindred by Octavia E. Butler\n"
+            "Added #3 [to-read] Dune by Frank Herbert\n"
+            "Skipped, already on the shelf: #2 [to-read] Piranesi by Susanna Clarke\n"
+        ))
+        self.assertEqual(self.shelf("list").stdout.splitlines(), [
+            "#1 [to-read] Kindred by Octavia E. Butler",
+            "#2 [to-read] Piranesi by Susanna Clarke",
+            "#3 [to-read] Dune by Frank Herbert",
+        ])
 
 
 class StartAndFinishCommandTest(ShelfTestCase):
