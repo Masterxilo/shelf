@@ -1,3 +1,7 @@
+import csv
+import io
+
+from shelf.store import Store
 from tests.support import ShelfTestCase
 
 
@@ -70,6 +74,31 @@ class ListCommandTest(ShelfTestCase):
         self.assertEqual(result.stdout, "")
         for status in ("to-read", "reading", "done"):
             self.assertIn(status, result.stderr)
+
+
+class ExportCommandTest(ShelfTestCase):
+    def test_empty_shelf_exports_only_the_header(self):
+        result = self.shelf("export")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "id,title,author,status,added_at,finished_at\n")
+        self.assertFalse(self.shelf_path.exists())
+
+    def test_export_preserves_book_data_and_leaves_the_shelf_unchanged(self):
+        store = Store(self.shelf_path)
+        first = store.add('Part "One",\nPart Two', "Butler, Octavia E.", "reading")
+        second = store.add("Dune", "Frank Herbert", "done")
+        before = self.shelf_path.read_bytes()
+
+        result = self.shelf("export")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = list(csv.reader(io.StringIO(result.stdout)))
+        self.assertEqual(rows[1:], [
+            ["1", first.title, first.author, "reading", first.added_at, ""],
+            ["2", "Dune", "Frank Herbert", "done", second.added_at, second.finished_at],
+        ])
+        self.assertEqual(self.shelf_path.read_bytes(), before)
 
 
 class StartAndFinishCommandTest(ShelfTestCase):
